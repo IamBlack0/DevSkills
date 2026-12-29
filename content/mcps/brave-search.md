@@ -8,6 +8,7 @@ url: "https://search.brave.com"
 clients: ["cursor", "claude-code", "vscode", "opencode"]
 category: "search"
 install: "npx @modelcontextprotocol/server-brave-search"
+env: ["BRAVE_API_KEY"]
 author: "Anthropic / MCP"
 stars: 14200
 ---

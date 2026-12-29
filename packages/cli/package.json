@@ -1,19 +1,22 @@
 {
   "name": "devskills-cli",
-  "version": "1.0.4",
+  "version": "1.1.0",
   "description": "Skills & MCPs para tu terminal — navega, aprende y copia",
   "main": "./dist/index.js",
   "bin": {
-    "devskills": "./dist/index.js"
+    "devskills": "./dist/index.js",
+    "devskills-cli": "./dist/index.js"
   },
   "files": [
     "dist"
   ],
   "scripts": {
     "build": "node build.mjs",
-    "build:watch": "tsc --watch",
+    "build:watch": "node build.mjs --watch",
     "prepack": "pnpm build",
-    "lint": "echo 'no linter configured'",
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit",
+    "test": "tsx --test src/__tests__/*.test.ts",
     "dev": "tsx src/index.ts"
   },
   "devDependencies": {

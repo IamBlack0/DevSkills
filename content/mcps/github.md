@@ -7,6 +7,7 @@ url: "https://github.com/features/copilot"
 clients: ["cursor", "claude-code", "vscode", "opencode"]
 category: "devtools"
 install: "npx @modelcontextprotocol/server-github"
+env: ["GITHUB_PERSONAL_ACCESS_TOKEN"]
 author: "GitHub"
 stars: 17000
 ---

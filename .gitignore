@@ -22,6 +22,7 @@ dist/
 # npm / pnpm artifacts
 *.tgz
 .pnpm-store/
+package-lock.json
 
 # OS
 .DS_Store

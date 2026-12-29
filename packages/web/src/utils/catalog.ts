@@ -1,8 +1,24 @@
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import matter from 'gray-matter';
 
-const CONTENT_DIR = join(process.cwd(), '../../content');
+function resolveContentDir(): string {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    process.env.DEVSKILLS_CONTENT_DIR,
+    join(here, '..', '..', '..', '..', 'content'), // packages/web/src/utils -> repo/content
+    join(process.cwd(), '../../content'),           // cwd = packages/web
+    join(process.cwd(), 'content'),                 // cwd = repo root
+  ].filter((c): c is string => Boolean(c));
+
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return candidate;
+  }
+  return candidates[0];
+}
+
+const CONTENT_DIR = resolveContentDir();
 
 export interface TechMeta {
   id: string;

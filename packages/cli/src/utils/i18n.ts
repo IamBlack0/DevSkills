@@ -110,6 +110,43 @@ const STRINGS = {
     add_not_found:       (skill: string) => `No se encontro SKILL.md para "${skill}" en el repositorio.`,
     add_try_direct:      'Intenta proporcionar la URL directa al archivo SKILL.md.',
     add_installed:       'Instalado:',
+
+    // Non-interactive / commands
+    yes_required:        'Entorno no interactivo: usa --yes (-y) junto con las opciones necesarias.',
+    invalid_scope:       (value: string) => `Alcance invalido: "${value}". Usa "project" o "global".`,
+    unknown_client:      (id: string, available: string) => `Cliente desconocido: "${id}". Disponibles: ${available}`,
+    invalid_config:      (path: string) => `El archivo ${path} no contiene JSON valido; no se modifico para no borrar tu configuracion.`,
+    env_warning:         (keys: string[]) => `Este MCP necesita variables de entorno: ${keys.join(', ')}. Editalas en la configuracion.`,
+    repo_invalid:        'URL de repositorio no permitida (solo https de GitHub).',
+    source_label:        'Origen',
+    installed_to:        'Instalado en',
+    interactive_requires_tty: 'El menu interactivo requiere una terminal (TTY). Usa --help para ver los comandos.',
+
+    // add validation
+    add_invalid_slug:    (slug: string) => `Nombre de skill invalido: "${slug}". Usa solo letras, numeros, guiones o puntos.`,
+    add_too_large:       'El skill supera el tamano maximo permitido (512 KB).',
+    add_missing_frontmatter: 'El archivo no tiene frontmatter YAML valido (--- ... ---).',
+    add_missing_title:   'El skill no define "title" ni "name" en el frontmatter.',
+    add_missing_description: 'El skill no define "description" en el frontmatter.',
+
+    // list
+    list_title:          (scope: string) => `Skills instalados (${scope})`,
+    list_empty:          'No hay skills instalados en este alcance.',
+    list_skill:          'Skill',
+    list_source:         'Origen',
+    list_installed_at:   'Instalado',
+
+    // remove
+    remove_usage:        'Uso: npx devskills-cli remove <skill> [--scope project|global] [--yes]',
+    remove_not_found:    (id: string, scope: string) => `El skill "${id}" no esta registrado en el lockfile (${scope}).`,
+    remove_confirm:      (id: string) => `¿Eliminar el skill "${id}" y sus archivos instalados?`,
+    remove_done:         (id: string, count: number) => `"${id}" eliminado (${count} archivo${count !== 1 ? 's' : ''}).`,
+
+    // install
+    install_usage:       'Uso: npx devskills-cli install <skill-id> [--scope project|global] [--client id1,id2] [--yes]',
+    install_not_found:   (id: string) => `No se encontro "${id}" en el catalogo.`,
+    install_ambiguous:   (id: string, matches: string) => `"${id}" es ambiguo: ${matches}. Usa <tecnologia>/<skill>.`,
+
     summary_copy_to:     (clients: string[]) =>
       clients.length > 0
         ? `copy -> ${clients.slice(0, 4).join(', ')}${clients.length > 4 ? ` +${clients.length - 4}` : ''}`
@@ -198,6 +235,43 @@ const STRINGS = {
     add_not_found:       (skill: string) => `Could not find SKILL.md for "${skill}" in the repository.`,
     add_try_direct:      'Try providing a direct URL to the SKILL.md file.',
     add_installed:       'Installed:',
+
+    // Non-interactive / commands
+    yes_required:        'Non-interactive environment: use --yes (-y) with the required options.',
+    invalid_scope:       (value: string) => `Invalid scope: "${value}". Use "project" or "global".`,
+    unknown_client:      (id: string, available: string) => `Unknown client: "${id}". Available: ${available}`,
+    invalid_config:      (path: string) => `File ${path} does not contain valid JSON; it was not modified to avoid wiping your configuration.`,
+    env_warning:         (keys: string[]) => `This MCP needs environment variables: ${keys.join(', ')}. Edit them in the config file.`,
+    repo_invalid:        'Repository URL not allowed (only https GitHub URLs).',
+    source_label:        'Source',
+    installed_to:        'Installed to',
+    interactive_requires_tty: 'The interactive menu requires a terminal (TTY). Run --help to see the commands.',
+
+    // add validation
+    add_invalid_slug:    (slug: string) => `Invalid skill name: "${slug}". Use only letters, numbers, dashes or dots.`,
+    add_too_large:       'The skill exceeds the maximum allowed size (512 KB).',
+    add_missing_frontmatter: 'The file has no valid YAML frontmatter (--- ... ---).',
+    add_missing_title:   'The skill does not define "title" or "name" in its frontmatter.',
+    add_missing_description: 'The skill does not define "description" in its frontmatter.',
+
+    // list
+    list_title:          (scope: string) => `Installed skills (${scope})`,
+    list_empty:          'No skills installed in this scope.',
+    list_skill:          'Skill',
+    list_source:         'Source',
+    list_installed_at:   'Installed',
+
+    // remove
+    remove_usage:        'Usage: npx devskills-cli remove <skill> [--scope project|global] [--yes]',
+    remove_not_found:    (id: string, scope: string) => `Skill "${id}" is not recorded in the lockfile (${scope}).`,
+    remove_confirm:      (id: string) => `Remove skill "${id}" and its installed files?`,
+    remove_done:         (id: string, count: number) => `"${id}" removed (${count} file${count !== 1 ? 's' : ''}).`,
+
+    // install
+    install_usage:       'Usage: npx devskills-cli install <skill-id> [--scope project|global] [--client id1,id2] [--yes]',
+    install_not_found:   (id: string) => `"${id}" was not found in the catalog.`,
+    install_ambiguous:   (id: string, matches: string) => `"${id}" is ambiguous: ${matches}. Use <tech>/<skill>.`,
+
     summary_copy_to:     (clients: string[]) =>
       clients.length > 0
         ? `copy -> ${clients.slice(0, 4).join(', ')}${clients.length > 4 ? ` +${clients.length - 4}` : ''}`
@@ -209,4 +283,61 @@ export type T = typeof STRINGS['es'];
 
 export function t(lang: Lang): T {
   return STRINGS[lang] as T;
+}
+
+const HELP: Record<Lang, string> = {
+  es: `DevSkills — Skills y MCPs curados para agentes de IA
+
+Uso:
+  npx devskills-cli                         Abre el menu interactivo
+  npx devskills-cli install <skill>         Instala un skill del catalogo
+                                            (ej: react/react-best-practices o react-best-practices)
+  npx devskills-cli add <url> --skill <n>   Instala un skill desde un repo de GitHub
+  npx devskills-cli list                    Lista los skills instalados
+  npx devskills-cli remove <skill>          Elimina un skill instalado
+  npx devskills-cli --version               Muestra la version
+  npx devskills-cli --help                  Muestra esta ayuda
+
+Opciones:
+  -y, --yes                  Sin preguntas (valores por defecto)
+  --scope <project|global>   Donde instalar (por defecto: project)
+  --client <id1,id2>         Clientes adicionales (claude-code, cursor, copilot, ...)
+  --skill <nombre>           Nombre del skill (comando add)
+  --lang <es|en>             Idioma de la interfaz
+  --json                     Salida JSON (comando list)
+
+Ejemplos:
+  npx devskills-cli install react/react-best-practices --yes
+  npx devskills-cli add https://github.com/anthropics/claude-code --skill frontend-design --yes
+  npx devskills-cli list --json
+  npx devskills-cli remove react-best-practices`,
+  en: `DevSkills — Curated skills & MCPs for AI agents
+
+Usage:
+  npx devskills-cli                         Open the interactive menu
+  npx devskills-cli install <skill>         Install a catalog skill
+                                            (e.g. react/react-best-practices or react-best-practices)
+  npx devskills-cli add <url> --skill <n>   Install a skill from a GitHub repo
+  npx devskills-cli list                    List installed skills
+  npx devskills-cli remove <skill>          Remove an installed skill
+  npx devskills-cli --version               Print the version
+  npx devskills-cli --help                  Show this help
+
+Options:
+  -y, --yes                  No prompts (use defaults)
+  --scope <project|global>   Where to install (default: project)
+  --client <id1,id2>         Additional clients (claude-code, cursor, copilot, ...)
+  --skill <name>             Skill name (add command)
+  --lang <es|en>             Interface language
+  --json                     JSON output (list command)
+
+Examples:
+  npx devskills-cli install react/react-best-practices --yes
+  npx devskills-cli add https://github.com/anthropics/claude-code --skill frontend-design --yes
+  npx devskills-cli list --json
+  npx devskills-cli remove react-best-practices`,
+};
+
+export function helpText(lang: Lang): string {
+  return HELP[lang];
 }

@@ -1,35 +1,18 @@
 import * as p from '@clack/prompts';
 import pc from 'picocolors';
 import { spawn } from 'node:child_process';
-import { writeFileSync, readFileSync, mkdirSync, existsSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { getMCPs, type MCP } from '../utils/catalog.js';
 import { renderMCPCard } from '../utils/render.js';
+import {
+  MCPConfigError,
+  buildMCPEntry,
+  isSafeRepoUrl,
+  writeMCPToFile,
+} from '../utils/mcp.js';
+import type { MenuResult } from '../utils/install-flow.js';
 import { type Lang, type T, t } from '../utils/i18n.js';
-
-function buildMCPEntry(mcp: MCP): { command: string; args: string[] } {
-  const parts = mcp.install.trim().split(/\s+/);
-  const command = parts[0];
-  const args = parts.slice(1);
-  if (command === 'npx' && !args.includes('-y')) args.unshift('-y');
-  return { command, args };
-}
-
-function writeMCPToFile(filePath: string, mcp: MCP): 'created' | 'updated' {
-  let config: { mcpServers: Record<string, unknown> } = { mcpServers: {} };
-  const existed = existsSync(filePath);
-  if (existed) {
-    try { config = JSON.parse(readFileSync(filePath, 'utf8')); } catch {}
-    if (!config.mcpServers) config.mcpServers = {};
-  }
-  const wasPresent = existed && !!config.mcpServers[mcp.id];
-  config.mcpServers[mcp.id] = buildMCPEntry(mcp);
-  const dir = dirname(filePath);
-  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-  writeFileSync(filePath, JSON.stringify(config, null, 2) + '\n', 'utf8');
-  return wasPresent ? 'updated' : 'created';
-}
 
 function getClients(i18n: T) {
   return [
@@ -66,6 +49,17 @@ function getClients(i18n: T) {
   ] as const;
 }
 
+function printConfig(mcp: MCP, lang: Lang): void {
+  const i18n = t(lang);
+  const cfg = { mcpServers: { [mcp.id]: buildMCPEntry(mcp) } };
+  console.log('');
+  console.log(pc.dim(`  ${i18n.add_config}`));
+  console.log('');
+  console.log(JSON.stringify(cfg, null, 2).split('\n').map(l => '  ' + l).join('\n'));
+  console.log('');
+  if (mcp.env.length > 0) p.log.warn(i18n.env_warning(mcp.env));
+}
+
 async function handleInstall(mcp: MCP, lang: Lang): Promise<void> {
   const i18n = t(lang);
   const clients = getClients(i18n);
@@ -77,32 +71,36 @@ async function handleInstall(mcp: MCP, lang: Lang): Promise<void> {
 
   if (p.isCancel(chosen)) return;
 
-  const client = clients.find(c => c.value === chosen)!;
-
   if (chosen === 'print') {
-    const cfg = { mcpServers: { [mcp.id]: buildMCPEntry(mcp) } };
-    console.log('');
-    console.log(pc.dim(`  ${i18n.add_config}`));
-    console.log('');
-    console.log(JSON.stringify(cfg, null, 2).split('\n').map(l => '  ' + l).join('\n'));
-    console.log('');
+    printConfig(mcp, lang);
     return;
   }
 
+  const client = clients.find(c => c.value === chosen)!;
   const configPath = client.path();
-  const result = writeMCPToFile(configPath, mcp);
-  const label = result === 'updated' ? i18n.install_mcp_updated : i18n.install_mcp_ok;
-  p.log.success(`${label}: ${pc.dim(configPath)}`);
-  p.log.info(client.restart);
+
+  try {
+    const result = writeMCPToFile(configPath, mcp);
+    const label = result === 'updated' ? i18n.install_mcp_updated : i18n.install_mcp_ok;
+    p.log.success(`${label}: ${pc.dim(configPath)}`);
+    if (mcp.env.length > 0) p.log.warn(i18n.env_warning(mcp.env));
+    p.log.info(client.restart);
+  } catch (err) {
+    if (err instanceof MCPConfigError) {
+      p.log.error(i18n.invalid_config(configPath));
+    } else {
+      p.log.error(String(err));
+    }
+  }
 }
 
-export async function showMcpsMenu(lang: Lang): Promise<void> {
+export async function showMcpsMenu(lang: Lang): Promise<MenuResult> {
   const i18n = t(lang);
   const mcps = getMCPs();
 
   if (mcps.length === 0) {
     p.log.error(i18n.no_mcps);
-    return;
+    return 'back';
   }
 
   while (true) {
@@ -118,7 +116,7 @@ export async function showMcpsMenu(lang: Lang): Promise<void> {
       ],
     });
 
-    if (p.isCancel(mcpChoice) || mcpChoice === '__back__') return;
+    if (p.isCancel(mcpChoice) || mcpChoice === '__back__') return 'back';
 
     const mcp = mcps.find(m => m.id === mcpChoice)!;
     renderMCPCard(mcp);
@@ -137,30 +135,28 @@ export async function showMcpsMenu(lang: Lang): Promise<void> {
 
     if (p.isCancel(action) || action === 'exit') {
       p.cancel(i18n.goodbye);
-      process.exit(0);
+      return 'exit';
     }
 
     if (action === 'install') await handleInstall(mcp, lang);
 
     if (action === 'open-repo') {
-      if (mcp.repo) {
-        p.log.info(mcp.repo);
-        const cmd = process.platform === 'win32' ? 'start' : process.platform === 'darwin' ? 'open' : 'xdg-open';
-        spawn(cmd, [mcp.repo], { detached: true, stdio: 'ignore', shell: process.platform === 'win32' }).unref();
-      } else {
+      if (!mcp.repo) {
         p.log.warn(i18n.no_repo);
+      } else if (!isSafeRepoUrl(mcp.repo)) {
+        p.log.error(i18n.repo_invalid);
+      } else {
+        p.log.info(mcp.repo);
+        const cmd = process.platform === 'win32' ? 'cmd' : process.platform === 'darwin' ? 'open' : 'xdg-open';
+        const cmdArgs = process.platform === 'win32' ? ['/c', 'start', '', mcp.repo] : [mcp.repo];
+        spawn(cmd, cmdArgs, { detached: true, stdio: 'ignore' }).unref();
       }
     }
 
     if (action === 'show-config') {
-      const cfg = { mcpServers: { [mcp.id]: buildMCPEntry(mcp) } };
-      console.log('');
-      console.log(pc.dim(`  ${i18n.add_config}`));
-      console.log('');
-      console.log(JSON.stringify(cfg, null, 2).split('\n').map(l => '  ' + l).join('\n'));
-      console.log('');
+      printConfig(mcp, lang);
     }
 
-    if (action === 'back') return;
+    if (action === 'back') return 'back';
   }
 }
