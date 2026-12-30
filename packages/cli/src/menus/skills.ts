@@ -1,64 +1,25 @@
 import * as p from '@clack/prompts';
-import pc from 'picocolors';
 import { getTechnologies, getSkillsForTech } from '../utils/catalog.js';
 import { renderSkillCard } from '../utils/render.js';
+import { installSkill } from '../utils/installer.js';
 import {
-  installSkill,
-  getTargetPaths,
-  relativePath,
-  INSTALL_TARGETS,
-  UNIVERSAL_FOLDER,
-  resolveBase,
-  type Scope,
-} from '../utils/installer.js';
+  buildSummaryNote,
+  printInstallSummary,
+  promptClients,
+  promptScope,
+  renderSecurityNote,
+  showUniversalInfo,
+  type MenuResult,
+} from '../utils/install-flow.js';
 import { type Lang, t } from '../utils/i18n.js';
 
-const NONE_ID = '__none__';
-
-function buildSummaryNote(
-  skillId: string,
-  clientIds: string[],
-  scope: Scope,
-  lang: Lang
-): string {
-  const base = resolveBase(scope);
-  const paths = getTargetPaths(skillId, clientIds, base);
-  const i18n = t(lang);
-
-  const lines: string[] = [];
-  lines.push(relativePath(paths[0]));
-
-  if (clientIds.length > 0) {
-    const labels = clientIds.map(id => INSTALL_TARGETS.find(x => x.id === id)?.id ?? id);
-    const copyLine = i18n.summary_copy_to(labels);
-    if (copyLine) lines.push(`  ${copyLine}`);
-    for (const path of paths.slice(1)) {
-      lines.push(`  ${relativePath(path)}`);
-    }
-  }
-
-  return lines.join('\n');
-}
-
-function showUniversalInfo(lang: Lang): void {
-  const i18n = t(lang);
-  p.note(
-    `${pc.bold(i18n.universal_note(UNIVERSAL_FOLDER))}\n${pc.dim(i18n.universal_agents())}`,
-    i18n.universal_title
-  );
-  p.log.info(i18n.ctrl_navigate);
-  p.log.info(i18n.ctrl_space);
-  p.log.info(i18n.ctrl_a);
-  p.log.info(i18n.ctrl_enter);
-}
-
-export async function showSkillsMenu(lang: Lang): Promise<void> {
+export async function showSkillsMenu(lang: Lang): Promise<MenuResult> {
   const i18n = t(lang);
   const techs = getTechnologies();
 
   if (techs.length === 0) {
     p.log.error(i18n.no_techs);
-    return;
+    return 'back';
   }
 
   while (true) {
@@ -74,7 +35,7 @@ export async function showSkillsMenu(lang: Lang): Promise<void> {
       ],
     });
 
-    if (p.isCancel(techChoice) || techChoice === '__back__') return;
+    if (p.isCancel(techChoice) || techChoice === '__back__') return 'back';
 
     const skills = getSkillsForTech(techChoice as string);
 
@@ -101,56 +62,25 @@ export async function showSkillsMenu(lang: Lang): Promise<void> {
       showUniversalInfo(lang);
 
       // Step 2 — Select additional clients (None is first option)
-      const clients = await p.multiselect({
-        message: i18n.install_also,
-        options: [
-          { value: NONE_ID, label: i18n.install_none },
-          ...INSTALL_TARGETS.map(tgt => ({ value: tgt.id, label: tgt.label })),
-        ],
-        required: false,
-      });
-
-      if (p.isCancel(clients)) {
+      const selectedClients = await promptClients(lang);
+      if (selectedClients === null) {
         p.cancel(i18n.cancelled);
-        process.exit(0);
+        return 'back';
       }
-
-      // Filter out the sentinel "None" value
-      const selectedClients = (clients as string[]).filter(c => c !== NONE_ID);
 
       // Step 3 — Select scope
-      const scope = await p.select({
-        message: i18n.scope_q,
-        options: [
-          {
-            value: 'project' as Scope,
-            label: i18n.scope_project,
-            hint: i18n.scope_project_hint,
-          },
-          {
-            value: 'global' as Scope,
-            label: i18n.scope_global,
-            hint: i18n.scope_global_hint,
-          },
-        ],
-      });
-
-      if (p.isCancel(scope)) {
+      const selectedScope = await promptScope(lang);
+      if (selectedScope === null) {
         p.cancel(i18n.cancelled);
-        process.exit(0);
+        return 'back';
       }
-
-      const selectedScope = scope as Scope;
 
       // Step 4 — Installation Summary
       const summaryText = buildSummaryNote(skill.id, selectedClients, selectedScope, lang);
       p.note(summaryText, i18n.summary_title);
 
       // Step 5 — Security note
-      const sourceInfo = (skill as any).source
-        ? `\nSource: ${(skill as any).source}`
-        : '';
-      p.note(i18n.security_msg + sourceInfo, i18n.security_title);
+      renderSecurityNote(lang, skill.source);
 
       // Step 6 — Confirm
       const proceed = await p.confirm({
@@ -158,13 +88,11 @@ export async function showSkillsMenu(lang: Lang): Promise<void> {
         initialValue: true,
       });
 
-      if (p.isCancel(proceed) || !proceed) {
-        if (p.isCancel(proceed)) {
-          p.cancel(i18n.cancelled);
-          process.exit(0);
-        }
-        continue;
+      if (p.isCancel(proceed)) {
+        p.cancel(i18n.cancelled);
+        return 'back';
       }
+      if (!proceed) continue;
 
       // Step 7 — Install
       const spin = p.spinner();
@@ -172,7 +100,9 @@ export async function showSkillsMenu(lang: Lang): Promise<void> {
 
       let installed: string[] = [];
       try {
-        installed = await installSkill(skill.id, skill.content, selectedClients, selectedScope);
+        installed = await installSkill(skill.id, skill.content, selectedClients, selectedScope, {
+          source: skill.source ?? 'devskills-catalog',
+        });
         spin.stop(i18n.done_installing);
       } catch (err) {
         spin.stop(i18n.err_install);
@@ -181,8 +111,7 @@ export async function showSkillsMenu(lang: Lang): Promise<void> {
 
       // Step 8 — Final summary
       if (installed.length > 0) {
-        const finalSummary = installed.map(f => `  ${relativePath(f)}`).join('\n');
-        p.note(finalSummary, i18n.install_summary(1));
+        printInstallSummary(installed, lang);
       }
 
       // Step 9 — Next action
@@ -197,7 +126,7 @@ export async function showSkillsMenu(lang: Lang): Promise<void> {
 
       if (p.isCancel(next) || next === 'exit') {
         p.cancel(i18n.goodbye);
-        process.exit(0);
+        return 'exit';
       }
 
       if (next === 'back') break;

@@ -2,7 +2,22 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import matter from 'gray-matter';
 
-const CONTENT_DIR = join(__dirname, 'content');
+function resolveContentDir(): string {
+  const candidates = [
+    process.env.DEVSKILLS_CONTENT_DIR,
+    join(__dirname, 'content'),                       // bundled: dist/index.js + dist/content
+    join(__dirname, '..', '..', '..', '..', 'content'), // dev: packages/cli/src/utils
+    join(__dirname, '..', 'content'),                 // dev: packages/cli/src
+    join(process.cwd(), 'content'),
+  ].filter((c): c is string => Boolean(c));
+
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return candidate;
+  }
+  return candidates[0];
+}
+
+const CONTENT_DIR = resolveContentDir();
 
 export interface TechMeta {
   id: string;
@@ -18,6 +33,8 @@ export interface Skill {
   title: string;
   description: string;
   tags: string[];
+  source?: string;
+  license?: string;
   content: string;
 }
 
@@ -32,6 +49,7 @@ export interface MCP {
   install: string;
   author: string;
   stars: number;
+  env: string[];
   content: string;
 }
 
@@ -65,6 +83,8 @@ export function getSkillsForTech(techId: string): Skill[] {
         title: data.title ?? data.name ?? file,
         description: data.description ?? '',
         tags: data.tags ?? [],
+        source: data.source,
+        license: data.license,
         content,
       } as Skill;
     });
@@ -91,7 +111,21 @@ export function getMCPs(): MCP[] {
         install: data.install ?? '',
         author: data.author ?? '',
         stars: data.stars ?? 0,
+        env: Array.isArray(data.env) ? data.env.filter((e: unknown): e is string => typeof e === 'string') : [],
         content,
       } as MCP];
     });
+}
+
+/**
+ * Resolve a skill from the catalog by "tech/id" or just "id".
+ * Returns all matches so callers can report ambiguity.
+ */
+export function findCatalogSkills(query: string): Skill[] {
+  const all = getTechnologies().flatMap(tech => getSkillsForTech(tech.id));
+  if (query.includes('/')) {
+    const [techId, skillId] = query.split('/', 2);
+    return all.filter(s => s.tech === techId && s.id === skillId);
+  }
+  return all.filter(s => s.id === query || `${s.tech}/${s.id}` === query);
 }

@@ -1,4 +1,4 @@
-import { mkdir, writeFile, readFile } from 'node:fs/promises';
+import { mkdir, writeFile, readFile, rm, rmdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
@@ -31,8 +31,13 @@ export const INSTALL_TARGETS: InstallTarget[] = [
 ];
 
 export const UNIVERSAL_FOLDER = '.agents/skills';
+export const LOCK_FILE_NAME = 'skills-lock.json';
 
 export type Scope = 'project' | 'global';
+
+export function isScope(value: string): value is Scope {
+  return value === 'project' || value === 'global';
+}
 
 export function resolveBase(scope: Scope): string {
   return scope === 'global' ? homedir() : process.cwd();
@@ -64,16 +69,32 @@ export function relativePath(abs: string): string {
   const cwd = process.cwd().replace(/\\/g, '/');
   const home = homedir().replace(/\\/g, '/');
   const norm = abs.replace(/\\/g, '/');
-  if (norm.startsWith(cwd)) return '.' + norm.slice(cwd.length);
-  if (norm.startsWith(home)) return '~' + norm.slice(home.length);
+  if (norm === cwd) return '.';
+  if (norm.startsWith(cwd + '/')) return '.' + norm.slice(cwd.length);
+  if (norm === home) return '~';
+  if (norm.startsWith(home + '/')) return '~' + norm.slice(home.length);
   return abs;
+}
+
+/** Reverse of relativePath for paths stored in the lock file. */
+export function resolveLockedPath(base: string, storedPath: string): string {
+  if (storedPath.startsWith('~/')) return join(homedir(), storedPath.slice(2));
+  if (storedPath === '~') return homedir();
+  if (storedPath.startsWith('./')) return join(base, storedPath.slice(2));
+  if (storedPath === '.') return base;
+  return storedPath;
+}
+
+export interface InstallOptions {
+  source?: string;
 }
 
 export async function installSkill(
   skillId: string,
   content: string,
   clientIds: string[],
-  scope: Scope = 'project'
+  scope: Scope = 'project',
+  options: InstallOptions = {}
 ): Promise<string[]> {
   const base = resolveBase(scope);
   const paths = getTargetPaths(skillId, clientIds, base);
@@ -83,44 +104,90 @@ export async function installSkill(
     await writeFile(p, content, 'utf-8');
   }
 
-  await updateLockFile(skillId, paths, scope);
+  await updateLockFile(skillId, paths, scope, options.source ?? 'devskills-catalog');
   return paths;
 }
 
 // ── Lock file ────────────────────────────────────────────────
 
-interface LockFile {
-  version: number;
-  skills: Record<string, {
-    source: string;
-    installedAt: string;
-    scope: string;
-    paths: string[];
-  }>;
+export interface LockedSkill {
+  source: string;
+  installedAt: string;
+  scope: string;
+  paths: string[];
 }
 
-async function updateLockFile(skillId: string, paths: string[], scope: Scope): Promise<void> {
-  const base = resolveBase(scope);
-  const lockPath = join(base, 'skills-lock.json');
+export interface LockFile {
+  version: number;
+  skills: Record<string, LockedSkill>;
+}
 
-  let lock: LockFile = { version: 1, skills: {} };
-  if (existsSync(lockPath)) {
-    try {
-      const raw = JSON.parse(await readFile(lockPath, 'utf-8'));
-      if (raw?.skills) lock = raw;
-    } catch {}
+export function getLockFilePath(scope: Scope): string {
+  return join(resolveBase(scope), LOCK_FILE_NAME);
+}
+
+export async function readLockFile(scope: Scope = 'project'): Promise<LockFile> {
+  const lockPath = getLockFilePath(scope);
+  if (!existsSync(lockPath)) return { version: 1, skills: {} };
+  try {
+    const raw = JSON.parse(await readFile(lockPath, 'utf-8'));
+    if (raw && typeof raw === 'object' && raw.skills && typeof raw.skills === 'object') {
+      return { version: raw.version ?? 1, skills: raw.skills };
+    }
+  } catch {
+    // Corrupt lock file: treat as empty, don't throw during reads.
   }
+  return { version: 1, skills: {} };
+}
 
+async function writeLockFile(scope: Scope, lock: LockFile): Promise<void> {
+  const sorted: LockFile['skills'] = {};
+  for (const k of Object.keys(lock.skills).sort()) sorted[k] = lock.skills[k];
+  const normalized: LockFile = { version: lock.version, skills: sorted };
+  await writeFile(getLockFilePath(scope), JSON.stringify(normalized, null, 2) + '\n', 'utf-8');
+}
+
+async function updateLockFile(
+  skillId: string,
+  paths: string[],
+  scope: Scope,
+  source: string
+): Promise<void> {
+  const lock = await readLockFile(scope);
   lock.skills[skillId] = {
-    source: 'devskills-catalog',
+    source,
     installedAt: new Date().toISOString(),
     scope,
     paths: paths.map(relativePath),
   };
+  await writeLockFile(scope, lock);
+}
 
-  const sorted: LockFile['skills'] = {};
-  for (const k of Object.keys(lock.skills).sort()) sorted[k] = lock.skills[k];
-  lock.skills = sorted;
+/**
+ * Remove a skill installed via the lock file.
+ * Returns the removed file paths, or null if the skill is not recorded.
+ */
+export async function removeSkill(skillId: string, scope: Scope = 'project'): Promise<string[] | null> {
+  const lock = await readLockFile(scope);
+  const entry = lock.skills[skillId];
+  if (!entry) return null;
 
-  await writeFile(lockPath, JSON.stringify(lock, null, 2) + '\n', 'utf-8');
+  const base = resolveBase(scope);
+  const removed: string[] = [];
+  for (const stored of entry.paths) {
+    const abs = resolveLockedPath(base, stored);
+    if (!existsSync(abs)) continue;
+    await rm(abs, { force: true });
+    removed.push(abs);
+    // Clean up the now-empty skill directory (only if empty).
+    try {
+      await rmdir(dirname(abs));
+    } catch {
+      // Directory not empty (other files) — leave it.
+    }
+  }
+
+  delete lock.skills[skillId];
+  await writeLockFile(scope, lock);
+  return removed;
 }

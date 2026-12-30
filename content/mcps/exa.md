@@ -8,6 +8,7 @@ url: "https://exa.ai"
 clients: ["cursor", "claude-code", "vscode", "opencode"]
 category: "search"
 install: "npx exa-mcp-server"
+env: ["EXA_API_KEY"]
 author: "Exa Labs"
 stars: 2500
 ---
