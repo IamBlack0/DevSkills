@@ -54,9 +54,6 @@ coverage/
 packages/web/.vercel/
 packages/web/.netlify/
 
-# Temp files del workflow de discovery
-mcp-candidates.json
-
 # Keys / tokens — nunca subir
 *.key
 *.pem
